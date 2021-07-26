@@ -301,6 +301,7 @@ export const actions = {
       console.error(err);
     }
   }, 3000),
+
   uploadImages({ commit }, payload) {
     this.$axios
       .post('/post/images', payload, { withCredentials: true })
