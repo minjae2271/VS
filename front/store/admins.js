@@ -66,7 +66,7 @@ export const actions = {
   },
   async loadPostTypes({ commit }) {
     try {
-      const res = await this.$axios.get('postCharacters/postType', {
+      const res = await this.$axios.get('/postCharacters/postType', {
         withCredentials: true
       });
       commit('loadPostTypes', res.data);
