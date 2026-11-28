@@ -19,7 +19,7 @@ const upload = multer({
     s3: new AWS.S3(),
     bucket: 'murpickbucket',
     key(req, file, cb) {
-      console.log("multer -> file", file)
+      console.log('multer -> file', file);
       cb(null, `original/${Date.now()}${path.basename(file.originalname)}`);
     },
   }),
@@ -27,7 +27,7 @@ const upload = multer({
 });
 
 router.post('/images', upload.array('image'), (req, res) => {
-  console.log("req.files",req.files);
+  console.log('req.files', req.files);
   res.json(req.files.map(v => v.location));
 });
 
@@ -152,7 +152,7 @@ router.get('/:id', async (req, res, next) => {
       include: [
         { model: db.User, attributes: ['id', 'nickname'] },
         { model: db.Image },
-        { model: db.Hashtag },
+        { model: db.Pick},
       ],
     });
     return res.json(post);
@@ -162,7 +162,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.post('/:id/pick', async (req, res, next) => {
+router.post('/:id/pick', isLoggedIn, async (req, res, next) => {
   try {
     const post = await db.Post.findOne({
       where: { id: req.params.id },
@@ -178,7 +178,10 @@ router.post('/:id/pick', async (req, res, next) => {
       },
     });
     if (checkPick) {
-      return res.status(403).send('이미 선택된 게시글입니다.');
+      return res.status(403).json({
+        msg: '이미 선택된 게시글입니다.',
+        code: '2'
+      });
     }
 
     const newPick = await db.Pick.create({
@@ -256,10 +259,44 @@ router.get('/:id/comments', async (req, res, next) => {
           model: db.User,
           attributes: ['id', 'nickname'],
         },
+        {
+          model: db.User,
+          as: 'Likers',
+          attributes: ['id'],
+        },
+        {
+          model: db.User,
+          as: 'Dislikers',
+          attributes: ['id'],
+        },
       ],
-      order: [['createdAt', 'DESC']],
+      order: [['group_id', 'Asc'],['createdAt', 'Asc']],
+      offset: (parseInt(req.query.page, 10) -1) * 10,
+      limit: parseInt(req.query.limit, 10),
     });
     return res.json(comments);
+  } catch (err) {
+    console.error(err);
+    next(err);
+  }
+});
+
+router.get('/:id/countComments', async (req, res, next) => {
+  try {
+    const post = await db.Post.findOne({
+      where: {
+        id: req.params.id,
+      },
+    });
+    if (!post) {
+      return res.status(404).send('게시글이 존재하지 않습니다.');
+    }
+    const comments = await db.Comment.findAndCountAll({
+      where: {
+        PostId: req.params.id,
+      },
+    });
+    return res.json(comments.count);
   } catch (err) {
     console.error(err);
     next(err);
@@ -282,12 +319,13 @@ router.post('/:id/comment', isLoggedIn, async (req, res, next) => {
     if (!pick) {
       return res.status(403).send('컨텐츠 중 하나를 선택하세요.');
     }
-
     const newComment = await db.Comment.create({
       PostId: post.id,
       UserId: req.user.id,
       content: req.body.content,
       commentType: pick.contentNum,
+      group_id: req.body.group_id,
+      parent_id: req.body.parent_id,
     });
     const comment = await db.Comment.findOne({
       where: {
@@ -338,6 +376,36 @@ router.delete('/comment/:id', isLoggedIn, async (req, res, next) => {
     res.send({
       commentId: req.params.id,
     });
+  } catch (err) {
+    console.error(err);
+    next(err);
+  }
+});
+
+router.post('/:id/viewCnt', async (req, res, next) => {
+  try {
+    const post = await db.Post.findOne({
+      where: {
+        id: req.params.id,
+      },
+    });
+
+    if (!post) {
+      return res.status(404).send('게시물이 존자하지 않습니다.');
+    }
+    // console.log("before:" ,post)
+    await db.Post.update(
+      {
+        view_cnt: post.view_cnt + 1,
+      },
+      {
+        where: {
+          id: req.params.id,
+        },
+      }
+    );
+    // console.log("after:",post)
+    return res.json();
   } catch (err) {
     console.error(err);
     next(err);

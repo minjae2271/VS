@@ -1,6 +1,5 @@
 <template>
   <div>
-    <p>{{ comment }}</p>
     <v-form
       ref="form"
       v-model="valid"
@@ -11,13 +10,13 @@
         v-model="content"
         filled
         auto-grow
-        label="댓글 달기"
+        label="댓글 수정"
         :hide-details="hideDetails"
         :success="success"
         :success-messages="successMessages"
         @input="onChangeTextarea"
       />
-      <v-btn color="green" dark absolute top right type="submit">수정</v-btn>
+      <v-btn absolute top right type="submit">수정</v-btn>
     </v-form>
   </div>
 </template>

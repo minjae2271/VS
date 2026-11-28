@@ -6,8 +6,10 @@
     @submit.prevent="onSubmitForm"
   >
     <v-textarea
+      class="mt-1"
       v-model="content"
-      filled
+      solo
+      dense
       auto-grow
       label="댓글 달기"
       :hide-details="hideDetails"
@@ -15,7 +17,10 @@
       :success-messages="successMessages"
       @input="onChangeTextarea"
     />
-    <v-btn color="green" dark absolute top right type="submit">등록</v-btn>
+    <div>
+
+    <v-btn dark absolute bottom right type="submit">등록</v-btn>
+    </div>
   </v-form>
 </template>
 
@@ -23,6 +28,10 @@
 export default {
   props: {
     postId: {
+      type: Number,
+      required: true
+    },
+    page: {
       type: Number,
       required: true
     }
@@ -50,11 +59,16 @@ export default {
       }
     },
     async onSubmitForm() {
+      if(!this.me.id){
+        return alert("로그인이 필요합니다.");
+      }
       try {
         if (this.$refs.form.validate()) {
           await this.$store.dispatch('posts/addComment', {
             postId: this.postId,
-            content: this.content
+            content: this.content,
+            group_id: Date().toLocaleString() + this.me.id.toString(),
+            parent_id: 0,
           });
           this.content = '';
           this.success = true;
@@ -63,6 +77,9 @@ export default {
           }되었습니다.`;
           this.hideDetails = false;
         }
+        // console.log(this.postId, this.page);
+        await this.$store.dispatch('posts/loadComments', { postId: this.postId, page: this.page});
+        await this.$store.dispatch('posts/countComments', {postId: this.postId});
       } catch (err) {
         console.error(err);
       }

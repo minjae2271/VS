@@ -4,21 +4,21 @@ import throttle from 'lodash.throttle';
 export const state = () => ({
   topPosts: [],
   mainPosts: [],
-  comments: [],
+  userComments: [],
   updatePost: [],
   mainHashtags: [],
   hasMorePost: true, //쓸데없는 요청을 막는 것.
   imagePaths: [],
-  updateImagePaths: []
+  updateImagePaths: [],
+  errorMessage: null
 });
 
 const limit = 9;
 
 export const mutations = {
-  loadTopPosts(state, payload) {
-    state.topPosts = payload;
+  resetError(state, payload){
+    state.errorMessage = null;
   },
-
   addMainPost(state, payload) {
     state.mainPosts.unshift(payload);
     state.imagePaths = [];
@@ -73,8 +73,12 @@ export const mutations = {
     const index = state.mainPosts.findIndex(v => v.id === payload.postId);
     Vue.set(state.mainPosts[index], 'Comments', payload.data);
   },
+  countComments(state, payload) {
+    const index = state.mainPosts.findIndex(v => v.id === payload.postId);
+    Vue.set(state.mainPosts[index], 'countComments', payload.data);
+  },
   loadUserComments(state, payload) {
-    state.comments = payload;
+    state.userComments = payload;
   },
   editComment(state, payload) {
     const index = state.mainPosts.findIndex(v => v.id === payload.postId);
@@ -90,8 +94,55 @@ export const mutations = {
     );
     state.mainPosts[index].Comments.splice(commentIndex, 1);
   },
+
+  // Comment like, dislike
+  likeComment(state, payload) {
+    const index = state.mainPosts.findIndex(v => v.id === payload.postId);
+    const commentIndex = state.mainPosts[index].Comments.findIndex(
+      v => v.id === payload.commentId
+    );
+    state.mainPosts[index].Comments[commentIndex].Likers.push({
+      id: payload.userId
+    });
+  },
+  unlikeComment(state, payload) {
+    const index = state.mainPosts.findIndex(v => v.id === payload.postId);
+    const thePost = state.mainPosts[index];
+    const commentIndex = thePost.Comments.findIndex(
+      v => v.id === payload.commentId
+    );
+    const userIndex = thePost.Comments[commentIndex].Likers.findIndex(
+      v => v.id === payload.userId
+    );
+    thePost.Comments[commentIndex].Likers.splice(userIndex, 1);
+  },
+  dislikeComment(state, payload) {
+    const index = state.mainPosts.findIndex(v => v.id === payload.postId);
+    const commentIndex = state.mainPosts[index].Comments.findIndex(
+      v => v.id === payload.commentId
+    );
+    state.mainPosts[index].Comments[commentIndex].Dislikers.push({
+      id: payload.userId
+    });
+  },
+  undislikeComment(state, payload) {
+    const index = state.mainPosts.findIndex(v => v.id === payload.postId);
+    const thePost = state.mainPosts[index];
+    const commentIndex = thePost.Comments.findIndex(
+      v => v.id === payload.commentId
+    );
+    const userIndex = thePost.Comments[commentIndex].Dislikers.findIndex(
+      v => v.id === payload.userId
+    );
+    thePost.Comments[commentIndex].Dislikers.splice(userIndex, 1);
+  },
+
+  // 사용자 페이지 comment load
+  loadUserComments(state, payload) {
+    state.comments = payload;
+  },
   removeUserComment(state, payload) {
-    state.comments.findIndex(v => v.id === payload.id);
+    const index = state.comments.findIndex(v => v.id === payload.id);
     state.comments.splice(index, 1);
   },
 
@@ -103,25 +154,16 @@ export const mutations = {
     Vue.set(state.mainPosts[index], 'Picks', payload.data);
   },
   pickContent(state, payload) {
-    console.log(payload);
+    // console.log(payload);
     const index = state.mainPosts.findIndex(v => v.id === payload.PostId);
     state.mainPosts[index].Picks.unshift(payload);
+  },
+  setErrorMessage(state, payload) {
+    state.errorMessage = payload;
   }
 };
 
 export const actions = {
-  async loadTopPosts({ commit }, payload) {
-    try {
-      const res = await this.$axios.get('posts/loadTopPosts', {
-        withCredentials: true
-      });
-      console.log(res.data);
-      commit('loadTopPosts', res.data);
-    } catch (err) {
-      console.error(err);
-    }
-  },
-
   addPost({ commit, state }, payload) {
     this.$axios
       .post(
@@ -306,7 +348,6 @@ export const actions = {
   }, 3000),
 
   uploadImages({ commit }, payload) {
-    //console.log("store : uploadImages => payload", payload);
     this.$axios
       .post('/post/images', payload, { withCredentials: true })
       .then(res => {
@@ -319,19 +360,20 @@ export const actions = {
   },
   uploadCropImages({ commit }, payload) {
     //console.log("store : uploadCropImages => payload.imageFormData", payload.imageFormData);
-    this.$axios.post('/post/images', payload.imageFormData, {
-      withCredentials: true
-    })
-    .then(res => {
-      //console.log("res from uploadCropImages",res);
-      commit('concatCropImagesPaths', {
-        result: res.data[0],
-        index: payload.index,
+    this.$axios
+      .post('/post/images', payload.imageFormData, {
+        withCredentials: true
+      })
+      .then(res => {
+        //console.log("res from uploadCropImages",res);
+        commit('concatCropImagesPaths', {
+          result: res.data[0],
+          index: payload.index
+        });
+      })
+      .catch(err => {
+        console.error(err);
       });
-    })
-    .catch(err => {
-      console.error(err);
-    })
   },
   updateImages({ commit }, payload) {
     this.$axios
@@ -352,7 +394,10 @@ export const actions = {
     try {
       const res = await this.$axios.post(
         `/post/${payload.postId}/comment`,
-        { content: payload.content },
+        { content: payload.content,
+          type: payload.type,
+          group_id: payload.group_id,
+          parent_id: payload.parent_id,        },
         { withCredentials: true }
       );
       commit('addComment', res.data);
@@ -363,7 +408,9 @@ export const actions = {
 
   async loadComments({ commit }, payload) {
     try {
-      const res = await this.$axios.get(`/post/${payload.postId}/comments`);
+      const res = await this.$axios.get(
+        `/post/${payload.postId}/comments?limit=10&page=${payload.page}`
+      );
       commit('loadComments', {
         postId: Number(payload.postId),
         data: res.data
@@ -373,14 +420,17 @@ export const actions = {
     }
   },
 
-  async loadUserComments({ commit }, payload) {
+  async countComments({ commit }, payload) {
     try {
-      if (payload && payload.reset) {
-        const res = await this.$axios.get(`user/${payload.userId}/comments`);
-        commit('loadUserComments', res.data);
-      }
-    } catch (e) {
-      console.error(e);
+      const res = await this.$axios.get(
+        `/post/${payload.postId}/countComments`
+      );
+      commit('countComments', {
+        postId: Number(payload.postId),
+        data: res.data
+      });
+    } catch (err) {
+      console.error(err);
     }
   },
 
@@ -406,13 +456,111 @@ export const actions = {
       await this.$axios.delete(`/post/comment/${payload.commentId}`, {
         withCredentials: true
       });
-      console.log('store/posts.js > actions > removeComment', payload);
       commit('removeComment', {
         postId: payload.postId,
         commentId: payload.commentId
       });
     } catch (err) {
       console.error(err);
+    }
+  },
+
+  // Comment like
+  async likeComment({ commit }, payload) {
+    try {
+      const res = await this.$axios.post(
+        `/comment/${payload.commentId}/like`,
+        {},
+        {
+          withCredentials: true
+        }
+      );
+      commit('likeComment', {
+        userId: res.data.userId,
+        commentId: payload.commentId,
+        postId: payload.postId
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  },
+
+  async unlikeComment({ commit }, payload) {
+    try {
+      const res = await this.$axios.delete(
+        `/comment/${payload.commentId}/like`,
+        {
+          withCredentials: true
+        }
+      );
+      commit('unlikeComment', {
+        userId: res.data.userId,
+        commentId: payload.commentId,
+        postId: payload.postId
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  },
+
+  // async countLikers({ commit }, payload) {
+  //   try {
+  //     const res = await this.$axios.get(
+  //       `/comment/${payload.commentId}/countLikers`,
+  //       {
+  //         withCredentials: true
+  //       }
+  //     );
+  //   } catch (err) {
+  //     console.error(err);
+  //   }
+  // },
+
+  async dislikeComment({ commit }, payload) {
+    try {
+      const res = await this.$axios.post(
+        `/comment/${payload.commentId}/dislike`,
+        {},
+        {
+          withCredentials: true
+        }
+      );
+      commit('dislikeComment', {
+        userId: res.data.userId,
+        commentId: payload.commentId,
+        postId: payload.postId
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  },
+
+  async undislikeComment({ commit }, payload) {
+    try {
+      const res = await this.$axios.delete(
+        `/comment/${payload.commentId}/dislike`,
+        {
+          withCredentials: true
+        }
+      );
+      commit('undislikeComment', {
+        userId: res.data.userId,
+        commentId: payload.commentId,
+        postId: payload.postId
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  },
+
+  async loadUserComments({ commit }, payload) {
+    try {
+      if (payload && payload.reset) {
+        const res = await this.$axios.get(`user/${payload.userId}/comments`);
+        commit('loadUserComments', res.data);
+      }
+    } catch (e) {
+      console.error(e);
     }
   },
 
@@ -427,6 +575,7 @@ export const actions = {
       commit('pickContent', res.data);
     } catch (err) {
       console.error(err);
+      commit('setErrorMessage', err.response.data)
     }
   },
 
@@ -437,6 +586,15 @@ export const actions = {
         postId: Number(payload.postId),
         data: res.data
       });
+    } catch (err) {
+      console.error(err);
+    }
+  },
+
+  //view count
+  async viewCnt({ commit }, payload) {
+    try {
+      const res = await this.$axios.post(`/post/${payload.postId}/viewCnt`);
     } catch (err) {
       console.error(err);
     }
